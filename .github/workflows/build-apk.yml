@@ -1,10 +1,11 @@
-name: Build MFT BOOM APK
+
+name: Build MFT BOOM APK from ZIP
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'MFT_BOOM_v0.3.2_github_ready.zip'
+      - 'MFT_BOOM_v0.1.1_source.zip'
       - '.github/workflows/build-apk.yml'
 
 permissions:
@@ -13,6 +14,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -23,35 +26,35 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Set up Gradle 8.11.1
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          test -n "$ANDROID_HOME"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort | tail -n 1)"
+          fi
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" --install "platforms;android-34" "build-tools;34.0.0"
 
       - name: Extract project ZIP
         run: |
-          test -f MFT_BOOM_v0.3.2_github_ready.zip
-          mkdir -p source
-          unzip -q MFT_BOOM_v0.3.2_github_ready.zip -d source
-          test -f source/settings.gradle
-          test -f source/app/build.gradle
+          test -f MFT_BOOM_v0.1.1_source.zip
+          mkdir source
+          unzip -q MFT_BOOM_v0.1.1_source.zip -d source
+          test -f source/settings.gradle.kts
+          test -f source/app/build.gradle.kts
+          chmod +x source/gradlew
 
-      - name: Run unit tests
-        run: gradle -p source testDebugUnitTest --no-daemon
-
-      - name: Build debug APK
-        run: gradle -p source assembleDebug --no-daemon
+      - name: Run lint, unit tests and build debug APK
+        working-directory: source
+        run: ./gradlew lint testDebugUnitTest assembleDebug --no-daemon --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: MFT-BOOM-debug-apk
-          path: source/app/build/outputs/apk/debug/app-debug.apk
+          path: source/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
